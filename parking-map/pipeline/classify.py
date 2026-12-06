@@ -9,6 +9,8 @@
   4. 時間指定駐禁の線から nopark_buf_m 以内                   → time（時間帯も持たせる）
   5. それ以外                                                → none（色分けはアプリ側で道幅から決める）
 判定には、道路の中央付近の点（mx, my）を使う。
+道幅を測れなかった点は、道路縁の上にあって道路の中心（JARTIC の線）から遠いので、
+範囲を nowidth_extra_m だけ広げて判定する。
 
   入力：data/cache/<エリア>/jartic.parquet, data/cache/<エリア>/widths.parquet
   出力：data/cache/<エリア>/classified.parquet
@@ -81,28 +83,41 @@ def point_index(r):
     return STRtree(points(r["mx"].values, r["my"].values))
 
 
-def inside(zone, tree, n):
-    """zone（範囲）の中に入っている点なら True の配列（長さ n）"""
+def inside(zone, idx):
+    """zone（範囲）の中に入っている点なら True の配列。idx は point_sets() で作ったもの"""
+    (tree, n), (wide_ids, wide_tree, extra) = idx
     mask = np.zeros(n, dtype=bool)
     mask[tree.query(zone, predicate="contains")] = True
+    if wide_tree is not None:  # 道幅を測れなかった点は、範囲から extra m 以内なら入っているとみなす
+        mask[wide_ids[wide_tree.query(zone, predicate="dwithin", distance=extra)]] = True
     return mask
 
 
+def point_sets(r):
+    """判定に使う索引：全部の点と、道幅を測れなかった点"""
+    nw = r["w"].isna().values
+    wide_ids = np.flatnonzero(nw)
+    wide_tree = STRtree(points(r["mx"].values[nw], r["my"].values[nw])) if len(wide_ids) else None
+    return (point_index(r), len(r)), (wide_ids, wide_tree, CONFIG["nowidth_extra_m"])
+
+
 def classify(r, allday, timed, crossing, highway):
-    r = r[~inside(highway, point_index(r), len(r))].reset_index(drop=True)  # 1. 高速な道路を除く
-    tree, n = point_index(r), len(r)
+    r = r[~inside(highway, point_sets(r))].reset_index(drop=True)  # 1. 高速な道路を除く
+    idx = point_sets(r)
 
     r["cat"] = "none"
-    r.loc[inside(crossing, tree, n), "cat"] = "crossing"    # 3. 交差点まわり
+    r.loc[inside(crossing, idx), "cat"] = "crossing"        # 3. 交差点まわり
     r["t_from"] = None
     r["t_to"] = None
     r["days"] = None
     for poly, t0, t1, dcode in timed:                       # 4. 時間指定駐禁（先に見つかったものを使う）
-        m = inside(poly, tree, n) & (r["cat"] == "none").values
+        m = inside(poly, idx) & (r["cat"] == "none").values
         r.loc[m, ["cat", "t_from", "t_to", "days"]] = ["time", t0, t1, dcode]
-    r.loc[inside(allday, tree, n), "cat"] = "allday"        # 2'. 終日駐禁
+    r.loc[inside(allday, idx), "cat"] = "allday"            # 2'. 終日駐禁
     r.loc[r["corner"].values, "cat"] = "crossing"           # 2. 交差点の角が最優先
     r.loc[r["cat"] != "time", ["t_from", "t_to", "days"]] = None
+    # 道幅を測れなかった点は、駐禁・交差点付近のときだけ残す（それ以外は色を決められない）
+    r = r[r["w"].notna() | r["cat"].isin(["allday", "crossing"])].reset_index(drop=True)
     return r
 
 

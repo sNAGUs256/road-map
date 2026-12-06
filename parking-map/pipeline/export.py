@@ -48,6 +48,7 @@ def runs(df):
                     and row.t_to == last.t_to and row.days == last.days
                     and (row.cat in NO_WIDTH_CHECK
                          or abs(row.w - total / len(cur)) <= tol))         # 道幅が平均に近い
+                    # （道幅を測れなかった点は駐禁・交差点付近だけなので、道幅は見ずにつながる）
             if not same:
                 yield cur
                 cur, total = [], 0.0
@@ -91,7 +92,8 @@ def main():
             if r0.cat == "time":
                 k.update(time_from=r0.t_from, time_to=r0.t_to, days=r0.days)
             kinds.append(k)
-        w10 = round(sum(r.w for r in run) / len(run) * 10)  # 道幅は 0.1m 単位の整数
+        ws = [r.w for r in run if r.w == r.w]  # NaN（道幅を測れなかった点）を除く
+        w10 = round(sum(ws) / len(ws) * 10) if ws else 0  # 道幅は 0.1m 単位の整数。0 は「測れなかった」
         pts = line_ints(run, edges[r0.edge_id])
         rec = [kind_no[key], w10, pts[0][0] - origin[0], pts[0][1] - origin[1]]
         for (ax, ay), (bx, by) in zip(pts, pts[1:]):

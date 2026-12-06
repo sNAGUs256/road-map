@@ -8,7 +8,8 @@
   入力：data/cache/<エリア>/edges.parquet
   出力：data/cache/<エリア>/widths.parquet
     edge_id, k（その縁の何番目の点か）, d0, d1（5m区間の始点・終点。縁の始点からの距離）,
-    w（道幅 m）, mx, my（道路の中央付近の点。規制の判定に使う）,
+    w（道幅 m。向かいの縁が見つからず測れなかったら NaN）,
+    mx, my（道路の中央付近の点。規制の判定に使う。道幅を測れなかったら道路縁の上の点）,
     corner（道路の中央の点が、交差点の角・曲がり角から近ければ True。corners.py 参照）
 """
 import math
@@ -65,7 +66,10 @@ def estimate(edges):
                     if best is None or dist < best[0]:
                         best = (dist, sgn)
             if best is None:
-                continue  # 向かいの縁が見つからない（広すぎる道など）
+                # 向かいの縁が見つからない（広すぎる道、湖や川沿いで片側に縁がない、交差点の口など）。
+                # 道幅は分からないが、駐禁・交差点付近かどうかは判定できるので残しておく
+                recs.append((i, k, max(d - step / 2, 0), min(d + step / 2, L), np.nan, pt.x, pt.y))
+                continue
             w, sgn = best
             recs.append((i, k, max(d - step / 2, 0), min(d + step / 2, L), w,
                          pt.x + sgn * nx * w / 2, pt.y + sgn * ny * w / 2))
@@ -73,7 +77,7 @@ def estimate(edges):
 
     # 交差点の角・曲がり角の付近か（道路の中央の点で判定するので、T字路の向かい側も入る）
     cpts = corners.corner_points(edges, corners.find(edges))
-    df["corner"] = corners.flag_near(df["mx"].values, df["my"].values, df["w"].values,
+    df["corner"] = corners.flag_near(df["mx"].values, df["my"].values, df["w"].fillna(0).values,
                                      cpts, CONFIG["corner_buf_m"])
     return df
 
@@ -85,6 +89,7 @@ def main():
     out = cache("widths.parquet")
     df.to_parquet(out, index=False)
     print(f"[estimate_width] サンプル {len(df)} 点 → {out}")
+    print(f"[estimate_width] うち道幅を測れなかった点 {int(df['w'].isna().sum())} 点（規制があるときだけ表示する）")
     print(f"[estimate_width] うち交差点の角・曲がり角の付近 {int(df['corner'].sum())} 点")
     print("道幅の分布（m）:", df["w"].describe(percentiles=[.1, .25, .5, .75, .9]).round(2).to_dict())
 

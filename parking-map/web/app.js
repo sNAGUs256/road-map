@@ -71,7 +71,9 @@ function popupOf(feature) {
   const t = currentTime();
   const j = judge(p, t);
   let html = `<b style="color:${COLOR[j.key]}">■</b> <b>${j.label}</b><br>` +
-    `推定道幅：${p.width_m.toFixed(1)} m（補正後 ${(p.width_m - settings.sub).toFixed(1)} m）`;
+    (p.width_m > 0
+      ? `推定道幅：${p.width_m.toFixed(1)} m（補正後 ${(p.width_m - settings.sub).toFixed(1)} m）`
+      : "推定道幅：測れない（広い道や、片側に道路縁がない道）");
   if (p.cat === "time") {
     html += `<br>時間指定の駐禁：${fmt(hhmm(p.time_from))}〜${fmt(hhmm(p.time_to))}` +
       `<br><small>曜日コード ${p.days || "なし"}（曜日の条件はまだ反映していません）</small>`;
