@@ -2,7 +2,9 @@
 
 判定（強い順。上のものが優先される）：
   1. 制限速度 highway_speed km/h 以上の線から highway_buf_m 以内 → 出力しない（自動車専用道路）
-  2. 終日駐禁の線から nopark_buf_m 以内                      → allday
+  2. 交差点の角・曲がり角から corner_buf_m 以内（estimate_width で判定済み）→ crossing
+     （法律で駐停車禁止。駐禁の道路の線が脇道にはみ出して赤くなるのも、ここで灰色に上書きされる）
+  2'. 終日駐禁の線から nopark_buf_m 以内                     → allday
   3. 横断歩道・一時停止から crossing_buf_m 以内               → crossing
   4. 時間指定駐禁の線から nopark_buf_m 以内                   → time（時間帯も持たせる）
   5. それ以外                                                → none（色分けはアプリ側で道幅から決める）
@@ -85,7 +87,8 @@ def classify(r, allday, timed, crossing, highway):
     for poly, t0, t1, dcode in timed:                       # 4. 時間指定駐禁（先に見つかったものを使う）
         m = inside(poly, tree, n) & (r["cat"] == "none").values
         r.loc[m, ["cat", "t_from", "t_to", "days"]] = ["time", t0, t1, dcode]
-    r.loc[inside(allday, tree, n), "cat"] = "allday"        # 2. 終日駐禁が最優先
+    r.loc[inside(allday, tree, n), "cat"] = "allday"        # 2'. 終日駐禁
+    r.loc[r["corner"].values, "cat"] = "crossing"           # 2. 交差点の角が最優先
     r.loc[r["cat"] != "time", ["t_from", "t_to", "days"]] = None
     return r
 

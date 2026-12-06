@@ -8,7 +8,8 @@
   入力：data/cache/edges.parquet
   出力：data/cache/widths.parquet
     edge_id, k（その縁の何番目の点か）, d0, d1（5m区間の始点・終点。縁の始点からの距離）,
-    w（道幅 m）, mx, my（道路の中央付近の点。規制の判定に使う）
+    w（道幅 m）, mx, my（道路の中央付近の点。規制の判定に使う）,
+    corner（交差点の角・曲がり角から corner_buf_m 以内なら True。corners.py 参照）
 """
 import math
 
@@ -17,6 +18,7 @@ import pandas as pd
 from shapely.geometry import LineString
 from shapely.strtree import STRtree
 
+import corners
 import load_edges
 from common import CONFIG, cache
 
@@ -33,6 +35,8 @@ def estimate(edges):
     step, ray_len = CONFIG["step_m"], CONFIG["ray_m"]
     cosmax = math.cos(math.radians(CONFIG["parallel_deg"]))
     tree = STRtree(edges)  # 近くの道路縁をすばやく探すための索引
+    corner_pos = corners.find(edges)  # 各道路縁の角の位置
+    cbuf = CONFIG["corner_buf_m"]
     recs = []
     for i, e in enumerate(edges):
         L = e.length
@@ -66,8 +70,9 @@ def estimate(edges):
                 continue  # 向かいの縁が見つからない（広すぎる道など）
             w, sgn = best
             recs.append((i, k, max(d - step / 2, 0), min(d + step / 2, L), w,
-                         pt.x + sgn * nx * w / 2, pt.y + sgn * ny * w / 2))
-    return pd.DataFrame(recs, columns=["edge_id", "k", "d0", "d1", "w", "mx", "my"])
+                         pt.x + sgn * nx * w / 2, pt.y + sgn * ny * w / 2,
+                         corners.near(corner_pos[i], d, cbuf)))
+    return pd.DataFrame(recs, columns=["edge_id", "k", "d0", "d1", "w", "mx", "my", "corner"])
 
 
 def main():
@@ -77,6 +82,7 @@ def main():
     out = cache("widths.parquet")
     df.to_parquet(out, index=False)
     print(f"[estimate_width] サンプル {len(df)} 点 → {out}")
+    print(f"[estimate_width] うち交差点の角・曲がり角の付近 {int(df['corner'].sum())} 点")
     print("道幅の分布（m）:", df["w"].describe(percentiles=[.1, .25, .5, .75, .9]).round(2).to_dict())
 
 
