@@ -19,6 +19,7 @@ import re
 from collections import Counter
 
 import numpy as np
+import pandas as pd
 from shapely.geometry import LineString, Point
 
 import corners
@@ -44,6 +45,27 @@ def raw_types_near(lat, lon, r):
     return cnt
 
 
+def print_rules_near(c, r):
+    """地点の近くを通る JARTIC の規制（駐禁・横断歩道・一時停止・制限速度）を表示する"""
+    from classify import parse_coords  # 「経度 緯度;…」→ 平面座標
+    jt = pd.read_parquet(cache("jartic.parquet"))
+    names = {"115": "駐車禁止", "85": "横断歩道", "63": "一時停止", "112": "最高速度"}
+    rows = []
+    for row in jt.itertuples():
+        g = parse_coords(row.coords)
+        geom = LineString(g) if len(g) >= 2 else (Point(g[0]) if g else None)
+        if geom is not None and geom.distance(c) <= r:
+            rows.append((names.get(row.code, row.code), row.speed or "", row.t_from or "", row.t_to or "",
+                         round(geom.distance(c), 1)))
+    print(f"近くの JARTIC の規制（半径{r:.0f}m以内）：{len(rows)} 件")
+    for name, speed, t0, t1, d in sorted(rows, key=lambda x: x[-1])[:30]:
+        extra = f"{speed}km/h" if name == "最高速度" else (f"時間 {t0 or '空欄'}〜{t1 or '空欄'}" if name == "駐車禁止" else "")
+        print(f"  {name} {extra}（地点から{d}m）")
+    hw = CONFIG["highway_speed"]
+    if any(n == "最高速度" and s and float(s) >= hw for n, s, *_ in rows):
+        print(f"  → 最高速度 {hw}km/h 以上の規制があるので、周囲 {CONFIG['highway_buf_m']}m は「自動車専用道路」として除外されています")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("lat", type=float)
@@ -64,8 +86,16 @@ def main():
     for typ, n in raw_types_near(a.lat, a.lon, a.r).most_common():
         print(f"  {typ}: {n} 本")
 
-    edges = load_edges.load()
     c = Point(xy(a.lon, a.lat))
+    print_rules_near(c, a.r)
+
+    # 道幅の推定結果：近くの5m区間の数と道幅（測れた区間しか残らない）
+    wd = pd.read_parquet(cache("widths.parquet"))
+    near = wd[np.hypot(wd["mx"] - c.x, wd["my"] - c.y) <= a.r]
+    print(f"道幅を測れた5m区間：{len(near)} 個（半径{a.r:.0f}m以内）",
+          f"道幅の中央値 {near['w'].median():.1f}m" if len(near) else "")
+
+    edges = load_edges.load()
     # 角の判定には隣の線も要るので、少し広めに取る
     ids = [i for i, e in enumerate(edges) if e.distance(c) <= a.r + 30]
     sub = [edges[i] for i in ids]
