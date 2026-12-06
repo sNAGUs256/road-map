@@ -13,14 +13,34 @@
   kind=end      道路縁の端点（gap_m：一番近い別の道路縁までの距離。0.5mより大きいと「つながっていない」扱い）
 """
 import argparse
+import glob
 import json
+import re
+from collections import Counter
 
 import numpy as np
-from shapely.geometry import Point
+from shapely.geometry import LineString, Point
 
 import corners
 import load_edges
-from common import CONFIG, lonlat, p, xy
+from common import CONFIG, in_bbox, lonlat, p, xy
+
+# 種別を問わず、すべての道路縁（RdEdg）の座標と種別を取り出す
+PAT_ALL = re.compile(r"<RdEdg .*?<gml:posList>(.*?)</gml:posList>.*?<type>(.*?)</type>", re.S)
+
+
+def raw_types_near(lat, lon, r):
+    """GML を直接読んで、地点の近くにある道路縁の種別ごとの本数を数える（真幅道路以外も）"""
+    c = Point(xy(lon, lat))
+    cnt = Counter()
+    for f in sorted(glob.glob(str(p(CONFIG["fgd_gml"])))):
+        for pos, typ in PAT_ALL.findall(open(f, encoding="utf-8").read()):
+            v = [float(t) for t in pos.split()]
+            pts = [xy(v[i + 1], v[i]) for i in range(0, len(v) - 1, 2)]  # GML は「緯度 経度」
+            g = LineString(pts) if len(pts) >= 2 else Point(pts[0])
+            if g.distance(c) <= r:
+                cnt[typ] += 1
+    return cnt
 
 
 def main():
@@ -29,6 +49,14 @@ def main():
     ap.add_argument("lon", type=float)
     ap.add_argument("--r", type=float, default=80, help="半径（m）")
     a = ap.parse_args()
+
+    if not in_bbox(a.lon, a.lat):
+        raise SystemExit(f"({a.lat}, {a.lon}) は処理範囲の外です。"
+                         "緯度（35.…）・経度（136.…）の順で入れたか、config.yaml の bbox を確認してください。")
+
+    print("GML を直接見て、近くの道路縁を種別ごとに数えています…")
+    for typ, n in raw_types_near(a.lat, a.lon, a.r).most_common():
+        print(f"  {typ}: {n} 本")
 
     edges = load_edges.load()
     c = Point(xy(a.lon, a.lat))
