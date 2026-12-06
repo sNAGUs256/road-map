@@ -26,9 +26,14 @@ def main():
     c = CONFIG["codes"]
     want = [c["no_parking"], c["speed"], *c["crossing"]]
 
+    src = p(CONFIG["jartic_csv"])
+    if not src.exists():
+        raise SystemExit(f"JARTIC の CSV が見つかりません: {src}\n"
+                         "data/jartic/ に置くか、config.yaml の jartic_csv を実際の場所に直してください。")
+
     parts = []
     # 一度に全部読むとメモリを食うので、10万行ずつ読む
-    for chunk in pd.read_csv(p(CONFIG["jartic_csv"]), encoding="cp932", dtype=str,
+    for chunk in pd.read_csv(src, encoding="cp932", dtype=str,
                              usecols=COLS, chunksize=100_000):
         chunk = chunk[chunk["意思決定廃止日"].isna()]             # 廃止済みの規制は除く
         chunk = chunk[chunk["共通規制種別コード"].isin(want)]      # 必要な規制だけ

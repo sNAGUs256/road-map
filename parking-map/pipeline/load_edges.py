@@ -36,7 +36,8 @@ def read_edges(paths):
 def main():
     paths = sorted(glob.glob(str(p(CONFIG["fgd_gml"]))))
     if not paths:
-        raise SystemExit(f"GML が見つかりません: {CONFIG['fgd_gml']}")
+        raise SystemExit(f"基盤地図情報の GML が見つかりません: {p(CONFIG['fgd_gml'])}\n"
+                         "data/fgd/ に置くか、config.yaml の fgd_gml を実際の場所に直してください。")
     print("[load_edges] 読むファイル:", *paths, sep="\n  ")
 
     edges = read_edges(paths)
