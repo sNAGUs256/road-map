@@ -2,11 +2,11 @@
 
 363MB の CSV を毎回読むと遅いので、ここで小さくしておく。
   入力：config.yaml の jartic_csv（Shift_JIS）
-  出力：data/cache/jartic.parquet
+  出力：data/cache/<エリア>/jartic.parquet
 """
 import pandas as pd
 
-from common import CONFIG, cache, in_bbox, p
+from common import CONFIG, area_from_args, cache, in_bbox, p
 
 # 使う列（CSVの列名そのまま）
 COLS = ["共通規制種別コード", "規制場所の経度緯度", "規制時間1_開始", "規制時間1_終了",
@@ -50,9 +50,10 @@ def main():
 
     out = cache("jartic.parquet")
     df.to_parquet(out, index=False)
-    print(f"[load_jartic] {len(df)} 行 → {out}")
+    print(f"[load_jartic] {CONFIG['name']}：{len(df)} 行 → {out}")
     print(df["code"].value_counts().to_string())
 
 
 if __name__ == "__main__":
+    area_from_args()
     main()

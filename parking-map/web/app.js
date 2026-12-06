@@ -1,10 +1,12 @@
 // 駐禁マップ 本体
-// parking.json（前処理パイプラインの出力）を読み込んで、道路を色分けして表示する。
+// areas.json（エリアの一覧）と parking_<エリア>.json（前処理パイプラインの出力）を読み込んで、
+// 道路を色分けして表示する。
 
 // ---- 設定の初期値（PLAN.md「判定パラメータ」）----
 const DEFAULTS = { sub: 1.0, green: 5.2, yellow: 4.7 };
 const STORE_KEY = "parkingMapSettings";
-const CENTER = [35.125, 136.99]; // 現在地が取れないときの中心（天白区周辺）
+const AREA_KEY = "parkingMapArea"; // 最後に見たエリアを覚えておく
+const CENTER = [35.125, 136.99]; // エリアの一覧を読むまでの仮の中心
 
 // 色（style.css の :root と同じ値）
 const css = getComputedStyle(document.documentElement);
@@ -92,7 +94,7 @@ L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
 const renderer = L.canvas({ tolerance: 10 });
 let roads = null;
 
-// parking.json（詰めた形式）を GeoJSON に戻す。形式の説明は pipeline/export.py
+// parking_<エリア>.json（詰めた形式）を GeoJSON に戻す。形式の説明は pipeline/export.py
 function decode(data) {
   const s = data.scale;
   const features = data.f.map((rec) => {
@@ -113,17 +115,52 @@ function decode(data) {
   return { type: "FeatureCollection", features };
 }
 
-fetch("parking.json")
+// ---- エリア ----
+let areas = [];          // areas.json の中身：[{key, name, file, bbox: [西, 南, 東, 北]}]
+let currentArea = null;  // 表示中のエリア
+let loadToken = 0;       // 読み込みが重なったとき、最後に頼んだものだけ使うための番号
+
+const areaBounds = (a) => L.latLngBounds([a.bbox[1], a.bbox[0]], [a.bbox[3], a.bbox[2]]);
+// 地点が入っているエリア（なければ null）
+const areaAt = (ll) => areas.find((a) => areaBounds(a).contains(ll)) || null;
+
+// エリアのデータを読み込んで表示する。fit が true なら地図をエリア全体に合わせる
+function loadArea(area, fit) {
+  currentArea = area;
+  localStorage.setItem(AREA_KEY, area.key);
+  document.getElementById("area").value = area.key;
+  if (fit) map.fitBounds(areaBounds(area));
+  const token = ++loadToken;
+  fetch(area.file)
+    .then((r) => {
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    })
+    .then((data) => {
+      if (token !== loadToken) return; // もっと新しい読み込みが始まっていたら捨てる
+      if (roads) map.removeLayer(roads);
+      roads = L.geoJSON(decode(data), { style: styleOf, renderer }).addTo(map);
+      roads.bindPopup((layer) => popupOf(layer.feature));
+    })
+    .catch(() => showMessage(`道路データ（${area.file}）を読み込めませんでした。`));
+}
+
+fetch("areas.json")
   .then((r) => {
     if (!r.ok) throw new Error(r.status);
     return r.json();
   })
-  .then((data) => {
-    roads = L.geoJSON(decode(data), { style: styleOf, renderer }).addTo(map);
-    roads.bindPopup((layer) => popupOf(layer.feature));
+  .then((list) => {
+    areas = list;
+    const sel = document.getElementById("area");
+    for (const a of areas) sel.add(new Option(a.name, a.key));
+    // 現在地が分かっていればそのエリア、なければ前回のエリア、それもなければ最初のエリア
+    const saved = areas.find((a) => a.key === localStorage.getItem(AREA_KEY));
+    const here = me ? areaAt(me.getLatLng()) : null;
+    loadArea(here || saved || areas[0], !me);
   })
   .catch(() => {
-    showMessage("道路データ（parking.json）を読み込めませんでした。" +
+    showMessage("エリアの一覧（areas.json）を読み込めませんでした。" +
       "前処理パイプライン（pipeline/run_all.py）を実行して web/ に置いてください。");
   });
 
@@ -150,8 +187,11 @@ function onLocation(pos) {
     meCircle.setLatLng(ll).setRadius(pos.coords.accuracy);
   }
   if (firstFix) {
-    map.setView(ll, 17);
     firstFix = false;
+    // 今いる場所が別のエリアなら、そのエリアに切り替える
+    const here = areaAt(L.latLng(ll));
+    if (here && here !== currentArea) loadArea(here, false);
+    map.setView(ll, 17);
   }
 }
 if ("geolocation" in navigator) {
@@ -206,6 +246,13 @@ for (const k of sliders) {
 }
 document.getElementById("openSettings").addEventListener("click", () => { showSettings(); panel.hidden = false; });
 document.getElementById("closeSettings").addEventListener("click", () => { panel.hidden = true; });
+document.getElementById("area").addEventListener("change", (e) => {
+  const a = areas.find((x) => x.key === e.target.value);
+  if (a) {
+    loadArea(a, true);
+    panel.hidden = true;
+  }
+});
 document.getElementById("reset").addEventListener("click", () => {
   settings = { ...DEFAULTS };
   saveSettings();

@@ -1,0 +1,13 @@
+[
+ {
+  "key": "tenpaku",
+  "name": "天白区周辺",
+  "file": "parking_tenpaku.json",
+  "bbox": [
+   136.955,
+   35.095,
+   137.025,
+   35.155
+  ]
+ }
+]

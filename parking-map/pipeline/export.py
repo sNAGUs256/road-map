@@ -18,8 +18,9 @@
   1点目は基準点からの差、2点目以降は1つ前の点からの差（どれも整数）。
   アプリ（web/app.js の decode）で GeoJSON に戻して表示する。
 
-  入力：data/cache/classified.parquet, data/cache/edges.parquet
-  出力：config.yaml の output_json（web/parking.json）
+  入力：data/cache/<エリア>/classified.parquet, edges.parquet
+  出力：web/parking_<エリア>.json と、エリアの一覧 web/areas.json
+    areas.json：[ {key, name, bbox: [西, 南, 東, 北], file}, ... ]。アプリはこれを見てエリアを選ぶ
 """
 import json
 
@@ -27,7 +28,8 @@ import pandas as pd
 from shapely.ops import substring
 
 import load_edges
-from common import CONFIG, LAT0, LON0, lonlat, p
+import common
+from common import AREAS, CONFIG, area_from_args, cache, lonlat, p
 
 SCALE = 100_000                # 座標を 1/100000 度（約1m）単位の整数にする
 NO_WIDTH_CHECK = {"allday", "crossing"}  # 道幅を見ずにつなぐ判定
@@ -72,12 +74,12 @@ def line_ints(run, edge):
 
 
 def main():
-    df = pd.read_parquet(p(CONFIG["cache_dir"]) / "classified.parquet")
+    df = pd.read_parquet(cache("classified.parquet"))
     # 空欄（None / NaN）は "" にそろえる。NaN どうしは == で等しくならず、区間がつながらないため
     df[["t_from", "t_to", "days"]] = df[["t_from", "t_to", "days"]].fillna("")
     edges = load_edges.load()
 
-    origin = [round(LON0 * SCALE), round(LAT0 * SCALE)]
+    origin = [round(common.LON0 * SCALE), round(common.LAT0 * SCALE)]
     kinds, kind_no = [], {}
     feats = []
     for run in runs(df):
@@ -96,7 +98,7 @@ def main():
             rec += [bx - ax, by - ay]
         feats.append(rec)
 
-    out = p(CONFIG["output_json"])
+    out = p(CONFIG["output_dir"]) / f"parking_{CONFIG['area']}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
         json.dump({"v": 1, "scale": SCALE, "origin": origin, "kinds": kinds, "f": feats}, f,
@@ -106,7 +108,27 @@ def main():
     print(f"[export] 5m区間 {len(df)} → 線 {len(feats)} 本、{size_mb:.1f} MB → {out}")
     cats = pd.Series([kinds[r[0]]["cat"] for r in feats]).value_counts()
     print(cats.to_string())
+    update_area_list()
+
+
+def update_area_list():
+    """web/areas.json（アプリが読むエリアの一覧）を、書き出し済みのファイルから作り直す"""
+    cur = CONFIG["area"]
+    items = []
+    for key in AREAS:  # config.yaml の順
+        common.set_area(key)
+        f = f"parking_{key}.json"
+        if (p(CONFIG["output_dir"]) / f).exists():
+            b = CONFIG["bbox"]
+            items.append({"key": key, "name": CONFIG["name"], "file": f,
+                          "bbox": [b["west"], b["south"], b["east"], b["north"]]})
+    common.set_area(cur)  # 元のエリアに戻す
+    out = p(CONFIG["output_dir"]) / "areas.json"
+    with open(out, "w", encoding="utf-8") as fp:
+        json.dump(items, fp, ensure_ascii=False, indent=1)
+    print(f"[export] エリア一覧 {[i['name'] for i in items]} → {out}")
 
 
 if __name__ == "__main__":
+    area_from_args()
     main()

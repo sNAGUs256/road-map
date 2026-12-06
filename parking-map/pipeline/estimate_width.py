@@ -5,8 +5,8 @@
   ぶつかった道路縁のうち「ほぼ平行（parallel_deg 以内）」で一番近いものまでの距離を道幅とする。
   交差する道路の縁は平行でないので無視される。
 
-  入力：data/cache/edges.parquet
-  出力：data/cache/widths.parquet
+  入力：data/cache/<エリア>/edges.parquet
+  出力：data/cache/<エリア>/widths.parquet
     edge_id, k（その縁の何番目の点か）, d0, d1（5m区間の始点・終点。縁の始点からの距離）,
     w（道幅 m）, mx, my（道路の中央付近の点。規制の判定に使う）,
     corner（道路の中央の点が、交差点の角・曲がり角から近ければ True。corners.py 参照）
@@ -20,7 +20,7 @@ from shapely.strtree import STRtree
 
 import corners
 import load_edges
-from common import CONFIG, cache
+from common import CONFIG, area_from_args, cache
 
 
 def direction(line, d, L):
@@ -90,4 +90,5 @@ def main():
 
 
 if __name__ == "__main__":
+    area_from_args()
     main()

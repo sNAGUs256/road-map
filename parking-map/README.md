@@ -7,8 +7,8 @@
 | パス | 内容 |
 | --- | --- |
 | `PLAN.md` | 実装プラン。Claude Code への指示文も末尾近くにある |
-| `config.yaml` | 対象範囲・距離などのパラメータ、データの置き場所 |
-| `pipeline/` | フェーズ1の前処理（JARTIC＋道路縁 → `web/parking.json`） |
+| `config.yaml` | エリア（範囲とデータの置き場所）と、距離などのパラメータ |
+| `pipeline/` | フェーズ1の前処理（JARTIC＋道路縁 → `web/parking_<エリア>.json`） |
 | `web/` | フェーズ2のスマホ向けWebアプリ（Leaflet、ビルド不要） |
 | `prototype/prototype_pipeline.py` | 動作確認済みの試作パイプライン（JARTIC＋道路縁 → GeoJSON）。単体で動く |
 | `data/jartic/aichi_kisei.csv` | JARTIC 交通規制情報（愛知県、2026年12月版、Shift_JIS、約363MB） |
@@ -39,8 +39,9 @@ pip install -r requirements.txt
 python pipeline/run_all.py
 ```
 
-`web/parking.json` ができる（アプリ専用の詰めた形式。説明は `pipeline/export.py` の先頭）。途中結果は `data/cache/` に Parquet で保存されるので、
-`config.yaml` の距離などを変えたときは `python pipeline/run_all.py --from 3` で道幅の推定から再実行すれば、CSVを読み直さずに済む。
+データがそろっているエリアごとに `web/parking_<エリア>.json` ができ、エリアの一覧 `web/areas.json` も更新される（アプリ専用の詰めた形式。説明は `pipeline/export.py` の先頭）。
+エリアを1つだけ処理するときは `python pipeline/run_all.py --area otsu` のように指定する。途中結果は `data/cache/` に Parquet で保存されるので、
+`config.yaml` の距離などを変えたときは `python pipeline/run_all.py --from 3` で道幅の推定から再実行すれば、CSVを読み直さずに済む（途中結果は `data/cache/<エリア>/`）。
 
 | ステップ | スクリプト | やること |
 | --- | --- | --- |
@@ -60,6 +61,15 @@ python -m http.server 8000
 ```
 
 ブラウザで http://localhost:8000 を開く。スマホの現在地は HTTPS（GitHub Pages など）でないと取れない。
+
+## エリアを追加する
+
+1. `config.yaml` の `areas:` に、エリア名・表示名・JARTIC の CSV・基盤地図情報のメッシュ・範囲（bbox）を書く
+2. その県の JARTIC の CSV を `data/jartic/` に、範囲を含むメッシュの道路縁（RdEdg）を `data/fgd/` に置く
+3. `python pipeline/run_all.py --area <エリア名>` を実行し、できた `web/parking_<エリア名>.json` と `web/areas.json` をコミットする
+
+アプリは現在地が入っているエリアを自動で読み込む。⚙ の設定パネルからも切り替えられる。
+公開サイトなので、範囲は市や区のまとまりくらいの広さにする（狭いと場所を特定されやすい）。
 
 ## データ更新
 

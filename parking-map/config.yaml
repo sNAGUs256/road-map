@@ -1,20 +1,31 @@
 # 駐禁マップ 前処理パイプラインの設定
 # パスはこのファイル（parking-map/）からの相対パス
 
-# ---- 入力データ（git には入れない）----
-jartic_csv: data/jartic/aichi_kisei.csv          # JARTIC 交通規制情報（愛知県・Shift_JIS）
-fgd_gml: data/fgd/FG-GML-*-RdEdg-*.xml            # 基盤地図情報 道路縁（ワイルドカード可。メッシュを足すときはそのまま置くだけ）
+# ---- エリア ----
+# エリアごとに、入力データと範囲を書く。エリアの名前（tenpaku など）は英数字で。
+# 出力は web/parking_<エリア名>.json。アプリは web/areas.json でエリアの一覧を知る。
+# 公開サイトなので、範囲は市や区のまとまりくらいの広さにする（狭すぎると場所が特定されやすい）。
+areas:
+  tenpaku:
+    name: 天白区周辺
+    jartic_csv: data/jartic/aichi_kisei.csv       # JARTIC 交通規制情報（愛知県・Shift_JIS）
+    fgd_gml:                                       # 基盤地図情報 道路縁（メッシュごと。ワイルドカード可）
+      - data/fgd/FG-GML-523657-RdEdg-*.xml
+      - data/fgd/FG-GML-523750-RdEdg-*.xml
+    bbox: {west: 136.955, east: 137.025, south: 35.095, north: 35.155}
+  otsu:
+    name: 大津市南部
+    jartic_csv: data/jartic/shiga_kisei.csv       # JARTIC 交通規制情報（滋賀県）
+    fgd_gml:
+      - data/fgd/FG-GML-523536-RdEdg-*.xml
+      - data/fgd/FG-GML-523537-RdEdg-*.xml
+      - data/fgd/FG-GML-523546-RdEdg-*.xml
+      - data/fgd/FG-GML-523547-RdEdg-*.xml
+    bbox: {west: 135.86, east: 135.96, south: 34.95, north: 35.015}
 
 # ---- 中間ファイル・出力 ----
-cache_dir: data/cache                             # 途中結果（Parquet）を置く場所
-output_json: web/parking.json                     # アプリが読むファイル（詰めた形式。pipeline/export.py 参照）
-
-# ---- 対象範囲（天白区周辺）----
-bbox:
-  west: 136.955
-  east: 137.025
-  south: 35.095
-  north: 35.155
+cache_dir: data/cache      # 途中結果（Parquet）を置く場所。エリアごとにフォルダを分ける
+output_dir: web            # アプリが読むファイルを書き出す場所
 bbox_margin_deg: 0.003     # 範囲の外側にとる余白（度）。端の道路が切れないように
 
 # ---- 道幅の推定 ----
@@ -41,5 +52,4 @@ codes:
 
 # ---- 書き出し ----
 merge_width_tol_m: 0.25    # 区間をつなぐとき、道幅の差がこれ以内なら同じ区間とみなす
-coord_decimals: 5          # 座標の小数点以下の桁数（5桁 ≒ 1m）
 simplify_m: 0.5            # 線を間引く許容誤差

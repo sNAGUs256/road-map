@@ -10,8 +10,8 @@
   5. それ以外                                                → none（色分けはアプリ側で道幅から決める）
 判定には、道路の中央付近の点（mx, my）を使う。
 
-  入力：data/cache/jartic.parquet, data/cache/widths.parquet
-  出力：data/cache/classified.parquet
+  入力：data/cache/<エリア>/jartic.parquet, data/cache/<エリア>/widths.parquet
+  出力：data/cache/<エリア>/classified.parquet
 """
 import numpy as np
 import pandas as pd
@@ -19,7 +19,7 @@ from shapely import ops, points
 from shapely.geometry import LineString, Point
 from shapely.strtree import STRtree
 
-from common import CONFIG, cache, xy
+from common import CONFIG, area_from_args, cache, xy
 
 
 def parse_coords(s):
@@ -106,4 +106,5 @@ def main():
 
 
 if __name__ == "__main__":
+    area_from_args()
     main()
