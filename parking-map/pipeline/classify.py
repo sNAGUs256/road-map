@@ -11,9 +11,11 @@
   入力：data/cache/jartic.parquet, data/cache/widths.parquet
   出力：data/cache/classified.parquet
 """
+import numpy as np
 import pandas as pd
-from shapely import contains, ops, points
+from shapely import ops, points
 from shapely.geometry import LineString, Point
+from shapely.strtree import STRtree
 
 from common import CONFIG, cache, xy
 
@@ -58,20 +60,32 @@ def build_zones(jt):
     return allday, timed, crossing, highway
 
 
+def point_index(r):
+    """判定に使う点（道路の中央付近）の索引を作る。
+    索引を使うと、図形の近くにある点だけを調べるので、全部の点を調べるより速い"""
+    return STRtree(points(r["mx"].values, r["my"].values))
+
+
+def inside(zone, tree, n):
+    """zone（範囲）の中に入っている点なら True の配列（長さ n）"""
+    mask = np.zeros(n, dtype=bool)
+    mask[tree.query(zone, predicate="contains")] = True
+    return mask
+
+
 def classify(r, allday, timed, crossing, highway):
-    mp = points(r["mx"].values, r["my"].values)
-    r = r[~contains(highway, mp)].reset_index(drop=True)   # 1. 高速な道路を除く
-    mp = points(r["mx"].values, r["my"].values)
+    r = r[~inside(highway, point_index(r), len(r))].reset_index(drop=True)  # 1. 高速な道路を除く
+    tree, n = point_index(r), len(r)
 
     r["cat"] = "none"
-    r.loc[contains(crossing, mp), "cat"] = "crossing"       # 3. 交差点まわり
+    r.loc[inside(crossing, tree, n), "cat"] = "crossing"    # 3. 交差点まわり
     r["t_from"] = None
     r["t_to"] = None
     r["days"] = None
     for poly, t0, t1, dcode in timed:                       # 4. 時間指定駐禁（先に見つかったものを使う）
-        m = contains(poly, mp) & (r["cat"] == "none").values
+        m = inside(poly, tree, n) & (r["cat"] == "none").values
         r.loc[m, ["cat", "t_from", "t_to", "days"]] = ["time", t0, t1, dcode]
-    r.loc[contains(allday, mp), "cat"] = "allday"           # 2. 終日駐禁が最優先
+    r.loc[inside(allday, tree, n), "cat"] = "allday"        # 2. 終日駐禁が最優先
     r.loc[r["cat"] != "time", ["t_from", "t_to", "days"]] = None
     return r
 
