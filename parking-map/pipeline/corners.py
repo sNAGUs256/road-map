@@ -97,6 +97,28 @@ def find(edges):
             for i, e in enumerate(edges)]
 
 
-def near(corner_pos, d, buf):
-    """距離 d の地点が、角から buf m 以内か"""
-    return len(corner_pos) > 0 and float(np.min(np.abs(corner_pos - d))) <= buf
+def corner_points(edges, corner_pos):
+    """角の位置を、平面座標（m）の点の配列 (n, 2) にする"""
+    out = [shapely.get_coordinates(shapely.line_interpolate_point(e, pos))
+           for e, pos in zip(edges, corner_pos) if len(pos)]
+    return np.vstack(out) if out else np.empty((0, 2))
+
+
+def flag_near(mx, my, w, cpts, buf):
+    """道路の中央の点 (mx, my) が、どれかの角から近ければ True の配列を返す
+
+    「近い」の基準は sqrt(buf² + (w/2)²)。道路の中央から角（道路の端にある）までは
+    横方向に道幅の半分だけ離れているので、その分を足している。
+    こうすると、道路に沿って角からおよそ buf m 以内の区間が対象になる。
+    また、道路の中央で判定するので、T字路の向かい側（まっすぐな縁）も対象になる。
+    """
+    flag = np.zeros(len(mx), dtype=bool)
+    if len(cpts) == 0 or len(mx) == 0:
+        return flag
+    r = np.sqrt(buf ** 2 + (np.asarray(w) / 2) ** 2)  # 区間ごとの基準
+    centers = shapely.points(mx, my)
+    tree = STRtree(shapely.points(cpts[:, 0], cpts[:, 1]))
+    i, j = tree.query(centers, predicate="dwithin", distance=float(r.max()))
+    dist = np.hypot(cpts[j, 0] - np.asarray(mx)[i], cpts[j, 1] - np.asarray(my)[i])
+    flag[i[dist <= r[i]]] = True
+    return flag

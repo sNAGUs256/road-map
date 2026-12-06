@@ -9,7 +9,7 @@
   出力：data/cache/widths.parquet
     edge_id, k（その縁の何番目の点か）, d0, d1（5m区間の始点・終点。縁の始点からの距離）,
     w（道幅 m）, mx, my（道路の中央付近の点。規制の判定に使う）,
-    corner（交差点の角・曲がり角から corner_buf_m 以内なら True。corners.py 参照）
+    corner（道路の中央の点が、交差点の角・曲がり角から近ければ True。corners.py 参照）
 """
 import math
 
@@ -35,8 +35,6 @@ def estimate(edges):
     step, ray_len = CONFIG["step_m"], CONFIG["ray_m"]
     cosmax = math.cos(math.radians(CONFIG["parallel_deg"]))
     tree = STRtree(edges)  # 近くの道路縁をすばやく探すための索引
-    corner_pos = corners.find(edges)  # 各道路縁の角の位置
-    cbuf = CONFIG["corner_buf_m"]
     recs = []
     for i, e in enumerate(edges):
         L = e.length
@@ -70,9 +68,14 @@ def estimate(edges):
                 continue  # 向かいの縁が見つからない（広すぎる道など）
             w, sgn = best
             recs.append((i, k, max(d - step / 2, 0), min(d + step / 2, L), w,
-                         pt.x + sgn * nx * w / 2, pt.y + sgn * ny * w / 2,
-                         corners.near(corner_pos[i], d, cbuf)))
-    return pd.DataFrame(recs, columns=["edge_id", "k", "d0", "d1", "w", "mx", "my", "corner"])
+                         pt.x + sgn * nx * w / 2, pt.y + sgn * ny * w / 2))
+    df = pd.DataFrame(recs, columns=["edge_id", "k", "d0", "d1", "w", "mx", "my"])
+
+    # 交差点の角・曲がり角の付近か（道路の中央の点で判定するので、T字路の向かい側も入る）
+    cpts = corners.corner_points(edges, corners.find(edges))
+    df["corner"] = corners.flag_near(df["mx"].values, df["my"].values, df["w"].values,
+                                     cpts, CONFIG["corner_buf_m"])
+    return df
 
 
 def main():
