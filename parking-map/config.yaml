@@ -7,7 +7,7 @@ fgd_gml: data/fgd/FG-GML-*-RdEdg-*.xml            # 基盤地図情報 道路縁
 
 # ---- 中間ファイル・出力 ----
 cache_dir: data/cache                             # 途中結果（Parquet）を置く場所
-output_geojson: web/parking.geojson               # アプリが読むファイル
+output_json: web/parking.json                     # アプリが読むファイル（詰めた形式。pipeline/export.py 参照）
 
 # ---- 対象範囲（天白区周辺）----
 bbox:

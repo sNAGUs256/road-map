@@ -8,7 +8,7 @@
 | --- | --- |
 | `PLAN.md` | 実装プラン。Claude Code への指示文も末尾近くにある |
 | `config.yaml` | 対象範囲・距離などのパラメータ、データの置き場所 |
-| `pipeline/` | フェーズ1の前処理（JARTIC＋道路縁 → `web/parking.geojson`） |
+| `pipeline/` | フェーズ1の前処理（JARTIC＋道路縁 → `web/parking.json`） |
 | `web/` | フェーズ2のスマホ向けWebアプリ（Leaflet、ビルド不要） |
 | `prototype/prototype_pipeline.py` | 動作確認済みの試作パイプライン（JARTIC＋道路縁 → GeoJSON）。単体で動く |
 | `data/jartic/aichi_kisei.csv` | JARTIC 交通規制情報（愛知県、2026年12月版、Shift_JIS、約363MB） |
@@ -39,7 +39,7 @@ pip install -r requirements.txt
 python pipeline/run_all.py
 ```
 
-`web/parking.geojson` ができる。途中結果は `data/cache/` に Parquet で保存されるので、
+`web/parking.json` ができる（アプリ専用の詰めた形式。説明は `pipeline/export.py` の先頭）。途中結果は `data/cache/` に Parquet で保存されるので、
 `config.yaml` の距離などを変えたときは `python pipeline/run_all.py --from 3` で道幅の推定から再実行すれば、CSVを読み直さずに済む。
 
 | ステップ | スクリプト | やること |
@@ -48,11 +48,11 @@ python pipeline/run_all.py
 | 2 | `load_edges.py` | GML から「真幅道路」の道路縁を取り出す |
 | 3 | `estimate_width.py` | 5mおきにレイを飛ばして道幅を測る（一番時間がかかる）。あわせて `corners.py` で交差点の角・曲がり角を探す |
 | 4 | `classify.py` | 5m区間ごとに 駐禁・交差点付近 などを判定する。交差点の角から8m以内は、データがなくても「交差点付近」にする（法律で5m以内は駐停車禁止） |
-| 5 | `export.py` | 同じ判定・ほぼ同じ道幅の区間をつないで GeoJSON にする |
+| 5 | `export.py` | 同じ判定・ほぼ同じ道幅の区間をつないで `parking.json` に書き出す |
 
 ## アプリを見る（フェーズ2）
 
-`web/` はファイルを開くだけでは GeoJSON を読めないので、ローカルサーバーで開く。
+`web/` はファイルを開くだけではデータを読めないので、ローカルサーバーで開く。
 
 ```
 cd web

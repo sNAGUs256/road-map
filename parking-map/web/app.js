@@ -1,5 +1,5 @@
 // 駐禁マップ 本体
-// parking.geojson（前処理パイプラインの出力）を読み込んで、道路を色分けして表示する。
+// parking.json（前処理パイプラインの出力）を読み込んで、道路を色分けして表示する。
 
 // ---- 設定の初期値（PLAN.md「判定パラメータ」）----
 const DEFAULTS = { sub: 1.0, green: 5.2, yellow: 4.7 };
@@ -92,17 +92,38 @@ L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
 const renderer = L.canvas({ tolerance: 10 });
 let roads = null;
 
-fetch("parking.geojson")
+// parking.json（詰めた形式）を GeoJSON に戻す。形式の説明は pipeline/export.py
+function decode(data) {
+  const s = data.scale;
+  const features = data.f.map((rec) => {
+    const [kind, w10, x0, y0] = rec;
+    let x = data.origin[0] + x0, y = data.origin[1] + y0;
+    const coords = [[x / s, y / s]];
+    for (let i = 4; i < rec.length; i += 2) {
+      x += rec[i];
+      y += rec[i + 1];
+      coords.push([x / s, y / s]);
+    }
+    return {
+      type: "Feature",
+      properties: { ...data.kinds[kind], width_m: w10 / 10 },
+      geometry: { type: "LineString", coordinates: coords },
+    };
+  });
+  return { type: "FeatureCollection", features };
+}
+
+fetch("parking.json")
   .then((r) => {
     if (!r.ok) throw new Error(r.status);
     return r.json();
   })
   .then((data) => {
-    roads = L.geoJSON(data, { style: styleOf, renderer }).addTo(map);
+    roads = L.geoJSON(decode(data), { style: styleOf, renderer }).addTo(map);
     roads.bindPopup((layer) => popupOf(layer.feature));
   })
   .catch(() => {
-    showMessage("道路データ（parking.geojson）を読み込めませんでした。" +
+    showMessage("道路データ（parking.json）を読み込めませんでした。" +
       "前処理パイプライン（pipeline/run_all.py）を実行して web/ に置いてください。");
   });
 

@@ -10,7 +10,7 @@
   2 load_edges      基盤地図情報 GML → data/cache/edges.parquet
   3 estimate_width  道幅の推定 → data/cache/widths.parquet
   4 classify        規制の判定 → data/cache/classified.parquet
-  5 export          つないで web/parking.geojson に書き出し
+  5 export          つないで web/parking.json に書き出し
 """
 import argparse
 import time
