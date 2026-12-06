@@ -1,0 +1,40 @@
+# 駐禁マップ 前処理パイプラインの設定
+# パスはこのファイル（parking-map/）からの相対パス
+
+# ---- 入力データ（git には入れない）----
+jartic_csv: data/jartic/aichi_kisei.csv          # JARTIC 交通規制情報（愛知県・Shift_JIS）
+fgd_gml: data/fgd/FG-GML-*-RdEdg-*.xml            # 基盤地図情報 道路縁（ワイルドカード可。メッシュを足すときはそのまま置くだけ）
+
+# ---- 中間ファイル・出力 ----
+cache_dir: data/cache                             # 途中結果（Parquet）を置く場所
+output_geojson: web/parking.geojson               # アプリが読むファイル
+
+# ---- 対象範囲（天白区周辺）----
+bbox:
+  west: 136.955
+  east: 137.025
+  south: 35.095
+  north: 35.155
+bbox_margin_deg: 0.003     # 範囲の外側にとる余白（度）。端の道路が切れないように
+
+# ---- 道幅の推定 ----
+step_m: 5.0                # 道路縁の上に点を取る間隔
+ray_m: 15.0                # 向かいの道路縁を探す最大距離（これより広い道は測らない）
+parallel_deg: 30           # 向かいの縁を「ほぼ平行」とみなす角度
+
+# ---- 規制の判定 ----
+nopark_buf_m: 9.0          # 駐禁の線から何m以内を駐禁扱いにするか
+crossing_buf_m: 8.0        # 横断歩道・一時停止から除外する距離（法定5m＋位置ずれ3m）
+highway_speed: 60          # この速度以上の道路は自動車専用道路として除外
+highway_buf_m: 30.0        # その道路の周囲何mを除外するか
+
+# JARTIC の共通規制種別コード
+codes:
+  no_parking: "115"        # 駐車禁止
+  crossing: ["85", "63"]   # 横断歩道・一時停止
+  speed: "112"             # 最高速度
+
+# ---- 書き出し ----
+merge_width_tol_m: 0.25    # 区間をつなぐとき、道幅の差がこれ以内なら同じ区間とみなす
+coord_decimals: 5          # 座標の小数点以下の桁数（5桁 ≒ 1m）
+simplify_m: 0.5            # 線を間引く許容誤差

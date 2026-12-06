@@ -1,0 +1,92 @@
+"""ステップ4：5m区間ごとに、規制の種類（cat）を判定する
+
+判定（強い順。上のものが優先される）：
+  1. 制限速度 highway_speed km/h 以上の線から highway_buf_m 以内 → 出力しない（自動車専用道路）
+  2. 終日駐禁の線から nopark_buf_m 以内                      → allday
+  3. 横断歩道・一時停止から crossing_buf_m 以内               → crossing
+  4. 時間指定駐禁の線から nopark_buf_m 以内                   → time（時間帯も持たせる）
+  5. それ以外                                                → none（色分けはアプリ側で道幅から決める）
+判定には、道路の中央付近の点（mx, my）を使う。
+
+  入力：data/cache/jartic.parquet, data/cache/widths.parquet
+  出力：data/cache/classified.parquet
+"""
+import pandas as pd
+from shapely import contains, ops, points
+from shapely.geometry import LineString, Point
+
+from common import CONFIG, cache, xy
+
+
+def parse_coords(s):
+    """「経度 緯度;経度 緯度…」→ 平面座標（m）のリスト"""
+    out = []
+    for t in str(s).split(";"):
+        v = t.split()
+        if len(v) == 2:
+            out.append(xy(float(v[0]), float(v[1])))
+    return out
+
+
+def union_buffer(geoms, buf):
+    """図形をまとめて1つにし、buf m 太らせる（空なら空の図形）"""
+    return ops.unary_union(geoms).buffer(buf) if geoms else Point().buffer(0)
+
+
+def build_zones(jt):
+    """JARTIC の規制から、判定に使う「範囲（ポリゴン）」を作る"""
+    c = CONFIG["codes"]
+    jt = jt.assign(g=jt["coords"].map(parse_coords))
+    lines = lambda f: [LineString(g) for g in f["g"] if len(g) >= 2]
+
+    # 駐禁：規制時間が 0〜2400 なら終日、それ以外は時間指定
+    cz = jt[jt["code"] == c["no_parking"]]
+    allday_mask = (cz["t_from"] == "0") & (cz["t_to"] == "2400")
+    allday = union_buffer(lines(cz[allday_mask]), CONFIG["nopark_buf_m"])
+    timed = [(LineString(r.g).buffer(CONFIG["nopark_buf_m"]), r.t_from, r.t_to, r.days)
+             for r in cz[~allday_mask].itertuples() if len(r.g) >= 2]
+
+    # 横断歩道・一時停止：点のものも線のものもある
+    cp = [Point(g[0]) if len(g) == 1 else LineString(g)
+          for g in jt[jt["code"].isin(c["crossing"])]["g"] if g]
+    crossing = union_buffer(cp, CONFIG["crossing_buf_m"])
+
+    # 高速な道路
+    sp = jt[(jt["code"] == c["speed"]) &
+            (pd.to_numeric(jt["speed"], errors="coerce") >= CONFIG["highway_speed"])]
+    highway = union_buffer(lines(sp), CONFIG["highway_buf_m"])
+    return allday, timed, crossing, highway
+
+
+def classify(r, allday, timed, crossing, highway):
+    mp = points(r["mx"].values, r["my"].values)
+    r = r[~contains(highway, mp)].reset_index(drop=True)   # 1. 高速な道路を除く
+    mp = points(r["mx"].values, r["my"].values)
+
+    r["cat"] = "none"
+    r.loc[contains(crossing, mp), "cat"] = "crossing"       # 3. 交差点まわり
+    r["t_from"] = None
+    r["t_to"] = None
+    r["days"] = None
+    for poly, t0, t1, dcode in timed:                       # 4. 時間指定駐禁（先に見つかったものを使う）
+        m = contains(poly, mp) & (r["cat"] == "none").values
+        r.loc[m, ["cat", "t_from", "t_to", "days"]] = ["time", t0, t1, dcode]
+    r.loc[contains(allday, mp), "cat"] = "allday"           # 2. 終日駐禁が最優先
+    r.loc[r["cat"] != "time", ["t_from", "t_to", "days"]] = None
+    return r
+
+
+def main():
+    jt = pd.read_parquet(cache("jartic.parquet"))
+    r = pd.read_parquet(cache("widths.parquet"))
+    zones = build_zones(jt)
+    n0 = len(r)
+    r = classify(r, *zones)
+    out = cache("classified.parquet")
+    r.to_parquet(out, index=False)
+    print(f"[classify] {n0} 点のうち、高速な道路の周りとして {n0 - len(r)} 点を除外 → {out}")
+    print(r["cat"].value_counts().to_string())
+
+
+if __name__ == "__main__":
+    main()
