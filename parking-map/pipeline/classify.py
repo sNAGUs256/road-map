@@ -37,15 +37,28 @@ def union_buffer(geoms, buf):
     return ops.unary_union(geoms).buffer(buf) if geoms else Point().buffer(0)
 
 
+def is_allday(t_from, t_to):
+    """規制時間が終日か。県によって書き方が違う：
+    愛知県は「0〜2400」、滋賀県は空欄。「0000」や「0〜0」も終日とみなす"""
+    blank = lambda v: v is None or (isinstance(v, float) and v != v) or str(v).strip() == ""
+    if blank(t_from) and blank(t_to):
+        return True
+    try:
+        f, t = int(str(t_from).strip()), int(str(t_to).strip())
+    except ValueError:
+        return False  # 読めない書き方は時間指定のまま（アプリでは安全側に、常に駐禁として表示）
+    return f == 0 and t in (0, 2400)
+
+
 def build_zones(jt):
     """JARTIC の規制から、判定に使う「範囲（ポリゴン）」を作る"""
     c = CONFIG["codes"]
     jt = jt.assign(g=jt["coords"].map(parse_coords))
     lines = lambda f: [LineString(g) for g in f["g"] if len(g) >= 2]
 
-    # 駐禁：規制時間が 0〜2400 なら終日、それ以外は時間指定
+    # 駐禁：規制時間が終日（is_allday）なら終日、それ以外は時間指定
     cz = jt[jt["code"] == c["no_parking"]]
-    allday_mask = (cz["t_from"] == "0") & (cz["t_to"] == "2400")
+    allday_mask = cz.apply(lambda r: is_allday(r.t_from, r.t_to), axis=1).astype(bool)
     allday = union_buffer(lines(cz[allday_mask]), CONFIG["nopark_buf_m"])
     timed = [(LineString(r.g).buffer(CONFIG["nopark_buf_m"]), r.t_from, r.t_to, r.days)
              for r in cz[~allday_mask].itertuples() if len(r.g) >= 2]
