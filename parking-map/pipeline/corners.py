@@ -6,7 +6,8 @@ JARTIC の横断歩道・一時停止データだけでは、データのない�
 
 角とみなす場所：
   1. 道路縁が、前後 corner_window_m の間で corner_deg 以上向きを変える場所
-     （交差点の角は、道路縁がほぼ90度曲がる。隅切りの丸みがあっても前後数mで見れば分かる）
+     （交差点の角は、道路縁がほぼ90度曲がる。隅切り（角を斜めに切り落とした形）だと
+       45度ずつ2回に分かれて曲がるので、前後8mくらいの範囲で見ないと角だと分からない）
   2. 道路縁の端が、別の道路縁につながっている場所のうち
      - 相手の「端」につながっていて、そこで corner_deg 以上折れている（角で線が分かれている場合）
      - 相手の「途中」にぶつかっている（T字路で、線が相手の縁に突き当たっている場合。相手側のその位置も角とする）
@@ -43,7 +44,21 @@ def bends(e, win, deg):
     u1, n1 = _unit(p1 - p0)   # 手前から来る向き
     u2, n2 = _unit(p2 - p1)   # 先へ進む向き
     ok = (n1 > win * 0.5) & (n2 > win * 0.5)  # 端の近くで片側が短すぎるところは判定しない
-    return s[ok & (_turn_deg(u1, u2) >= deg)]
+    t = np.where(ok, _turn_deg(u1, u2), 0)
+    hit = t >= deg
+    # 1つの角の前後では何mも続けて基準を超えるので、ひとかたまりの中で一番曲がっている1点だけを角とする
+    peaks = []
+    i = 0
+    while i < len(s):
+        if hit[i]:
+            j = i
+            while j + 1 < len(s) and hit[j + 1]:
+                j += 1
+            peaks.append(s[i + int(np.argmax(t[i:j + 1]))])
+            i = j + 1
+        else:
+            i += 1
+    return np.array(peaks)
 
 
 def _outward(e, at_start, win):
@@ -61,6 +76,11 @@ def junction_ends(edges, win, deg):
     out = {}
     for i, e in enumerate(edges):
         if e.length < 1:
+            continue
+        if e.is_closed:
+            # ブロックを1周する輪の線：始点と終点が同じ点。そこで折れていれば角
+            if 180 - _turn_deg(_outward(e, True, win), _outward(e, False, win)) >= deg:
+                out.setdefault(i, []).extend([0.0, e.length])
             continue
         for at_start in (True, False):
             P = shapely.Point(e.coords[0] if at_start else e.coords[-1])
